@@ -112,19 +112,18 @@ void entry(void)
 			if(buffer->size > MAX_EXE_SIZE) {
 				/* image is too big */
 				send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
-				elf_image.size = 0;
-				elf_image.memory = 0;
 				continue;
 			}
 			elf_image.size = buffer->size;
 			elf_image.memory = elf_image.what_virt_alloc_gave_us = virt_alloc(MAX_EXE_SIZE); /* Step 2: Allocate memory */
 			
 			if(!elf_image.memory) {
-				/* oh dear... */
+				/* oh dear... Couldn't allocate memory */
 				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 				continue;
 			}
 			
+			/* recive the image */
 			send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
 			receive_ipc_from(sender, &code, elf_image.memory, MAX_EXE_SIZE, NULL, 0);
 			
@@ -133,7 +132,7 @@ void entry(void)
 			send_ipc(sender, CODE_ELF_NI, NULL, 0, NULL, 0); /* needs VFS */
 			continue;
 		default:
-			dprintf("ELF: Got bad ipc code %i from 0x%X:0x%X\n", (int)code, (unsigned)sender.pid, (unsigned)sender.tid);
+			printf("ELF: Got bad ipc code %i from 0x%X:0x%X\n", (int)code, (unsigned)sender.pid, (unsigned)sender.tid);
 			send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
 			continue;
 		}
@@ -145,10 +144,10 @@ void entry(void)
 			continue;
 		}
 		
-		/* Step 4: Create the process & detach the memory from ourself */
+		/* Step 4: Create the process & detach the memory from ourself so we don't fill up our address space */
 		new_process = create_process(elf_image.what_virt_alloc_gave_us, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry));
 		if(new_process.pid != INVALID_PID) {
-			dprintf("created process");
+			printf("created process\n");
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
 		} else {
 			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
