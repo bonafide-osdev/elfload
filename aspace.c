@@ -33,7 +33,7 @@ void dump_aspace(aspace_t *as)
 			printf("Uhoh\n");
 			return;
 		}
-		//printf("%03u\t0x%08X 0x%08X 0x%08X 0x%08X\n", i, (int)walker->start, (int)walker->end, walker->size, walker->flags);
+		printf("%03u\t0x%08X 0x%08X 0x%08X 0x%08X\n", i, (unsigned)walker->start, (unsigned)walker->end, walker->size, walker->flags);
 		walker = walker->next;
 	}
 	printf("\n");

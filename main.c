@@ -225,6 +225,7 @@ void entry(void)
 		new_process = create_process(elf_image.what_virt_alloc_gave_us, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
 		if(new_process.pid != INVALID_PID) {
 			printf("created process 0x%X:0x%X\n", (unsigned)new_process.pid, (unsigned)new_process.tid);
+			e9out("created process");
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
 			dump_aspace(elf_image.as);
 		} else {
