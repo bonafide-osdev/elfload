@@ -1,0 +1,20 @@
+--- elf.h	2004-12-27 02:21:40.000000000 +0000
++++ elf.h	2005-03-05 12:40:26.000000000 +0000
+@@ -20,10 +20,6 @@
+ #ifndef _ELF_H
+ #define	_ELF_H 1
+ 
+-#include <features.h>
+-
+-__BEGIN_DECLS
+-
+ /* Standard ELF types.  */
+ 
+ #include <stdint.h>
+@@ -2442,6 +2438,4 @@
+ 
+ #define R_X86_64_NUM		24
+ 
+-__END_DECLS
+-
+ #endif	/* elf.h */
