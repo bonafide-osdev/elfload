@@ -11,7 +11,8 @@ What we do is:
 TODO:
 Pass arguments (how?)
 Relocatables (needed?)
-PIEs (special handling needed? btw thats Position Independent Executable, for all you hungry people =P)
+PIEs:	objects compiled with gcc -fpic do not need extra work,
+	if they are linked with -pie or -pic then they become dynamic files (shared libs) which do need work.
 Shared libs (how? shared mem?)
 */
 #include "os.h"
