@@ -14,6 +14,8 @@ Relocatables (needed?)
 PIEs:	objects compiled with gcc -fpic do not need extra work,
 	if they are linked with -pie or -pic then they become dynamic files (shared libs) which do need work.
 Shared libs (how? shared mem?)
+
+Arguments, idea: Stick them on the end of the image, followed by argv, then argc, pass pointer to argc in esp(?)
 */
 #include "os.h"
 #include "types.h"
@@ -21,8 +23,8 @@ Shared libs (how? shared mem?)
 #include "stdio.h"
 #include "diag.h"
 #include "elfload.h"
-
 #include "elf.h"
+
 #include "aspace.h"
 
 #define PF_STACK 0x100000
