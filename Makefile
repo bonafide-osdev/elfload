@@ -1,5 +1,5 @@
 MODULE_NAME = elfload
-C_CODE = main.c
+C_CODE = main.c aspace.c
 ASM_CODE = 
 CLEAN = 
 ALL_TARGETS =
