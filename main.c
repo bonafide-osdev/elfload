@@ -27,13 +27,6 @@ Shared libs (how? shared mem?)
 #define PF_STACK 0x100000
 #define PF_BSS 0x200000
 
-/* (debugging, to the debug port: lib's e9_print grabs it first) */
-static void e9out(const char *str)
-{
-	e9_print(str);
-}
-static char str_buf[50];
-
 /* It seemed neater having a structure, maybe load more than 1 process at a time in future? */
 /** Alot of this will change with new-kernel **/
 typedef struct {
@@ -101,16 +94,14 @@ static int process_elf(elf_exec_t *elf_image)
 		default:
 			return -3;
 	}
-	e9out("1");
+	
 	/* get entry point */
 	elf_image->entry = ehdr->e_entry;
 	elf_image->cd_size = 0;
 	elf_image->bss_size = 0;
 	
 	for(i = 0; i < ehdr->e_phnum; i++) {
-		e9out("3");
 		phdr = (Elf32_Phdr *)(elf_image->memory + ehdr->e_phoff + (ehdr->e_phentsize * i));
-		snprintf(str_buf, sizeof(str_buf), "phdr type %X\n", (unsigned)phdr->p_type);e9out(str_buf);
 		
 		switch(phdr->p_type) {
 		/* ignore NULL, NOTE and PHDR segments*/
@@ -121,10 +112,8 @@ static int process_elf(elf_exec_t *elf_image)
 			
 		/* LOAD segment */
 		case PT_LOAD:
-			e9out("2");
 			if(phdr->p_flags & PF_BSS) {
 				elf_image->bss_size = phdr->p_memsz; /** OLD **/
-				snprintf(str_buf, sizeof(str_buf), "addsect bss %X %X\n", elf_image->bss_size, (unsigned)phdr->p_memsz);e9out(str_buf);
 				add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
 					 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
 				break;
@@ -133,7 +122,6 @@ static int process_elf(elf_exec_t *elf_image)
 				/* the stack is part of the code & data the process gets (OLD) */
 				if(seg_end(phdr, phdr->p_memsz) > elf_image->cd_size)
 					elf_image->cd_size = seg_end(phdr, phdr->p_memsz);
-				snprintf(str_buf, sizeof(str_buf), "addsect stack %X %X\n", elf_image->cd_size, (unsigned)phdr->p_memsz);e9out(str_buf);
 				add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
 					 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
 				elf_image->stack_top = (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz));
@@ -146,7 +134,6 @@ static int process_elf(elf_exec_t *elf_image)
 			/* everything else: the code & data copied is to the end of the last (OLD) */
 			if(seg_end(phdr, phdr->p_filesz) > elf_image->cd_size)
 				elf_image->cd_size = seg_end(phdr, phdr->p_filesz);
-			snprintf(str_buf, sizeof(str_buf), "addsect gen %X %X %X\n", elf_image->cd_size, (unsigned)phdr->p_memsz, (unsigned)phdr->p_filesz);e9out(str_buf);
 			add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
 				 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
 			break;
@@ -225,7 +212,6 @@ void entry(void)
 		new_process = create_process(elf_image.what_virt_alloc_gave_us, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
 		if(new_process.pid != INVALID_PID) {
 			printf("created process 0x%X:0x%X\n", (unsigned)new_process.pid, (unsigned)new_process.tid);
-			e9out("created process");
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
 			dump_aspace(elf_image.as);
 		} else {

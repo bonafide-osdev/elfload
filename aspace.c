@@ -27,7 +27,8 @@ void dump_aspace(aspace_t *as)
 	section_t *walker = as->num_sects ? as->sect : 0;
 	
 	printf("\nAddress space dump:\n");
-	printf("section\tstart	    end        flags\n");
+	printf("section start      end        size       flags\n");
+	/*	000     0x00000000 0x00000000 0x00000000 0x00000000*/
 	for(i = 0; i < as->num_sects; i++) {
 		if(!walker) {	/* fewer sections than num_sects says */
 			printf("Uhoh\n");
