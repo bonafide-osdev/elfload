@@ -1,4 +1,0 @@
-This needs elf.h from glibc, as this wasn't coded by the BFOS team and its under the LGPL I've decided to not commit it. Simply copy it over to either this dir or the main include dir & apply the enclosed patch.
-Scott: if you think its ok to commit it please do so.
-
-(BFOS migration: elf.h here is written from the ELF specification, with only what elfload uses, so neither glibc's elf.h nor the patch is needed.)
