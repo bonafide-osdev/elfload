@@ -12,40 +12,35 @@ What we do is:
 
 TODO:
 Pass arguments (how?)
+Relocatables (needed?)
+PIEs (special handling needed? btw thats Position Independent Executable, for all you hungry people =P)
+Shared libs (scott?)
 */
 #include "os.h"
 #include "types.h"
 #include "malloc.h"
 #include "stdio.h"
 #include "diag.h"
+#include "elfload.h"
 
 #include "elf.h"
 
-#define MAX_EXE_SIZE (5 * 1024 * 1024)	/* 5MB for now, increase this when we get exes bigger that 5MB */
-
-#define CODE_ELF_LOAD_IPC 1		/* load via IPC */
-#define CODE_ELF_LOAD_VFS 2		/* load via VFS (disk) */
-
-/* IPC responses */
-#define CODE_ELF_OK 0			/* Operation sucessful (process created) */
-#define CODE_ELF_ACK 1			/* IPC acknowledged */
-#define CODE_ELF_BAD 2			/* Bad IPC or image too big */
-#define CODE_ELF_FAIL 3			/* Operation failed */
-#define CODE_ELF_NI 4			/* Not implemented */
-
+/* It seemed neater having a structure, maybe load more than 1 process at a time in future? */
 typedef struct {
-	unsigned int size;	/* to the nearest page, round up */
+	unsigned int size;	/* to the nearest page, round up TODO: actually round up =O */
 	unsigned char *memory;	/* Must be virt_alloced */
-	unsigned int entry;
-	unsigned int cd_size;
-	unsigned int bss_size;
-	unsigned char *what_virt_alloc_gave_us;
+	unsigned int entry;	/* entry point */
+	unsigned int cd_size;	/* code & data size, will change with new-kernel (FIXME) */
+	unsigned int bss_size;	/* FIXME! assumes bss right after code&data, will change with new-kernel */
+	unsigned char *what_virt_alloc_gave_us; /* Was for debugging, needed anymore? */
 } elf_exec_t;
 
+/* A request to load an image, maybe a union in future? (IPC vs VFS) */
 typedef struct {
 	unsigned int size;
-} image_t;
+} load_request_t;
 
+/* TODO: have this return different things depending on what went wrong */
 static int process_elf(elf_exec_t *elf_image)
 {
 	Elf32_Ehdr *ehdr;
@@ -75,7 +70,8 @@ static int process_elf(elf_exec_t *elf_image)
 	elf_image->cd_size = 0;
 	elf_image->bss_size = 0;
 	
-	/* !!FIXME!! This assumes code, data & bss all in 1 PT_LOAD */
+	/* !!FIXME!! This assumes code, data & bss all in 1 PT_LOAD
+	   Actually... fixing this would probably need better address space handling, gotta wait for new-kernel */
 	for(i = 0; i < ehdr->e_phnum; i++) {
 		phdr = (Elf32_Phdr *)((elf_image->memory)+(ehdr->e_phoff)+(ehdr->e_phentsize * i));
 		
@@ -89,7 +85,7 @@ static int process_elf(elf_exec_t *elf_image)
 			elf_image->cd_size = phdr->p_filesz;
 			return 0;
 		}
-		/* ignore everything else */
+		/* ignore everything else (FIXME)*/
 	}
 	return 0;
 }
@@ -97,7 +93,7 @@ static int process_elf(elf_exec_t *elf_image)
 void entry(void)
 {
 	u32 code;
-	image_t *buffer = (image_t *)malloc(sizeof(image_t)); 
+	load_request_t *buffer = (load_request_t *)malloc(sizeof(load_request_t)); 
 	thread_num sender, new_process;
 	
 	elf_exec_t elf_image;
@@ -106,7 +102,7 @@ void entry(void)
 	
 	while(1) {
 		/* Step 1: load the ELF image through IPC or disk */
-		receive_ipc(&sender, &code, buffer, sizeof(image_t), NULL, 0);
+		receive_ipc(&sender, &code, buffer, sizeof(load_request_t), NULL, 0);
 		switch(code) {
 		case CODE_ELF_LOAD_IPC:
 			if(buffer->size > MAX_EXE_SIZE) {
@@ -123,7 +119,7 @@ void entry(void)
 				continue;
 			}
 			
-			/* recive the image */
+			/* receive the image */
 			send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
 			receive_ipc_from(sender, &code, elf_image.memory, MAX_EXE_SIZE, NULL, 0);
 			
