@@ -65,6 +65,11 @@ typedef struct {
 #define PT_SHLIB	5
 #define PT_PHDR		6
 
+// p_flags
+#define PF_X		1
+#define PF_W		2
+#define PF_R		4
+
 typedef struct {
 	Elf32_Word p_type;
 	Elf32_Off p_offset;

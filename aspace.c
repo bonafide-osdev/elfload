@@ -1,6 +1,7 @@
 #include "types.h"
 #include "malloc.h"
 #include "string.h"
+#include "diag.h"
 
 #include "aspace.h"
 
@@ -20,7 +21,24 @@ aspace_t *new_aspace(void)
 	return (aspace_t *)balloc(sizeof(aspace_t));
 }
 
-/* FIXME: lower sections must be added before higher */
+void dump_aspace(aspace_t *as)
+{
+	unsigned int i;
+	section_t *walker = as->num_sects ? as->sect : 0;
+	
+	printf("\nAddress space dump:\n");
+	printf("section\tstart	    end        flags\n");
+	for(i = 0; i < as->num_sects; i++) {
+		if(!walker) {	/* fewer sections than num_sects says */
+			printf("Uhoh\n");
+			return;
+		}
+		//printf("%03u\t0x%08X 0x%08X 0x%08X 0x%08X\n", i, (int)walker->start, (int)walker->end, walker->size, walker->flags);
+		walker = walker->next;
+	}
+	printf("\n");
+}
+
 int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned int flags)
 {
 	section_t *new_sect = (section_t *)balloc(sizeof(section_t));
@@ -30,17 +48,26 @@ int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned in
 		return -1;
 	}
 	
-	if(as->end_sect == NULL) { /* no sections, add one */
-		as->end_sect = as->sect = new_sect;
+	if(as->num_sects == 0) { /* no sections, add one */
+		as->sect = new_sect;
 	} else {
-		walker = as->end_sect;
-		as->end_sect = walker->next = new_sect;
+		walker = as->sect;
+		while(1) { /** !!UNTESTED!! **/
+			if(walker->next == NULL)
+				break;
+			if((walker->end <= start && walker->next->start >= end))
+				break;
+			walker = walker->next;
+		}
+		new_sect->next = walker->next;	/* (keep the sections after it) */
+		walker->next = new_sect;
 	}
 	
 	new_sect->start = start;
 	new_sect->end = end;
 	new_sect->size = end - start;
 	new_sect->flags = flags;
+	as->num_sects++;
 	return 0;
 }
 

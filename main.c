@@ -22,14 +22,28 @@ Shared libs (how? shared mem?)
 #include "elfload.h"
 
 #include "elf.h"
+#include "aspace.h"
+
+#define PF_STACK 0x100000
+#define PF_BSS 0x200000
+
+/* (debugging, to the debug port: lib's e9_print grabs it first) */
+static void e9out(const char *str)
+{
+	e9_print(str);
+}
+static char str_buf[50];
 
 /* It seemed neater having a structure, maybe load more than 1 process at a time in future? */
+/** Alot of this will change with new-kernel **/
 typedef struct {
 	unsigned int size;	/* on disk size */
 	unsigned char *memory;	/* Must be virt_alloced */
 	unsigned int entry;	/* entry point */
-	unsigned int cd_size;	/* code & data size, will change with new-kernel (FIXME) */
-	unsigned int bss_size;	/* FIXME! assumes bss right after code&data, will change with new-kernel */
+	unsigned int cd_size;	/* code & data size, !NK! */
+	unsigned int bss_size;	/* assumes bss right after code&data, !NK! */
+	unsigned char *stack_top;
+	aspace_t *as;
 	unsigned char *what_virt_alloc_gave_us; /* Was for debugging, needed anymore? */
 } elf_exec_t;
 
@@ -37,6 +51,25 @@ typedef struct {
 typedef struct {
 	unsigned int size;
 } load_request_t;
+
+static inline unsigned int flagify(unsigned int flags)
+{
+	unsigned int ret_val = 0;
+	
+	if(flags & PF_X) ret_val |= AS_FLAG_X;
+	if(flags & PF_R) ret_val |= AS_FLAG_R;
+	if(flags & PF_W) ret_val |= AS_FLAG_W;
+	if(flags & PF_STACK) ret_val |= AS_FLAG_S;
+	if(flags & PF_BSS) ret_val |= AS_FLAG_BSS;
+	
+	return ret_val;
+}
+
+/* The end of a segment, from 0x400000 where the process starts */
+static unsigned int seg_end(Elf32_Phdr *phdr, unsigned int size)
+{
+	return phdr->p_vaddr - 0x400000 + size;
+}
 
 static int process_elf(elf_exec_t *elf_image)
 {
@@ -68,34 +101,54 @@ static int process_elf(elf_exec_t *elf_image)
 		default:
 			return -3;
 	}
-	
+	e9out("1");
 	/* get entry point */
 	elf_image->entry = ehdr->e_entry;
 	elf_image->cd_size = 0;
 	elf_image->bss_size = 0;
 	
-	/* FIXME: right, currently BSS has to be after code & data, if you use normal linker script it will be.
-	   This WILL break (in a nasty way) when BSS is before/inbetween c&d. So don't do that :-) */
 	for(i = 0; i < ehdr->e_phnum; i++) {
-		phdr = (Elf32_Phdr *)((elf_image->memory)+(ehdr->e_phoff)+(ehdr->e_phentsize * i));
+		e9out("3");
+		phdr = (Elf32_Phdr *)(elf_image->memory + ehdr->e_phoff + (ehdr->e_phentsize * i));
+		snprintf(str_buf, sizeof(str_buf), "phdr type %X\n", (unsigned)phdr->p_type);e9out(str_buf);
 		
 		switch(phdr->p_type) {
-		/* ignore NULL and NOTE segments*/
+		/* ignore NULL, NOTE and PHDR segments*/
 		case PT_NULL:
 		case PT_NOTE:
+		case PT_PHDR:
 			break;
 			
 		/* LOAD segment */
 		case PT_LOAD:
+			e9out("2");
+			if(phdr->p_flags & PF_BSS) {
+				elf_image->bss_size = phdr->p_memsz; /** OLD **/
+				snprintf(str_buf, sizeof(str_buf), "addsect bss %X %X\n", elf_image->bss_size, (unsigned)phdr->p_memsz);e9out(str_buf);
+				add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
+					 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
+				break;
+			}
+			if(phdr->p_flags & PF_STACK) {
+				/* the stack is part of the code & data the process gets (OLD) */
+				if(seg_end(phdr, phdr->p_memsz) > elf_image->cd_size)
+					elf_image->cd_size = seg_end(phdr, phdr->p_memsz);
+				snprintf(str_buf, sizeof(str_buf), "addsect stack %X %X\n", elf_image->cd_size, (unsigned)phdr->p_memsz);e9out(str_buf);
+				add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
+					 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
+				elf_image->stack_top = (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz));
+				break;
+			}
 			/* The file is copied from its start to 0x400000, so each
 			   segment must be at its file offset from there */
 			if(phdr->p_vaddr - phdr->p_offset != 0x400000)
 				return -5;
-			if(phdr->p_memsz > phdr->p_filesz) { /* probably contains the BSS */
-				elf_image->bss_size = phdr->p_memsz - phdr->p_filesz;
-			}
-			/* (from the start of the file: the headers come first) */
-			elf_image->cd_size = phdr->p_offset + phdr->p_filesz;
+			/* everything else: the code & data copied is to the end of the last (OLD) */
+			if(seg_end(phdr, phdr->p_filesz) > elf_image->cd_size)
+				elf_image->cd_size = seg_end(phdr, phdr->p_filesz);
+			snprintf(str_buf, sizeof(str_buf), "addsect gen %X %X %X\n", elf_image->cd_size, (unsigned)phdr->p_memsz, (unsigned)phdr->p_filesz);e9out(str_buf);
+			add_sect(elf_image->as, (unsigned char *)phdr->p_vaddr, 
+				 (unsigned char *)((phdr->p_vaddr)+(phdr->p_memsz)), flagify(phdr->p_flags));
 			break;
 		
 		/* choke on INTERP, DYNAMIC and SHLIB segments */
@@ -106,8 +159,6 @@ static int process_elf(elf_exec_t *elf_image)
 		default: /* ignore everything else (TODO: Handle them)*/
 			break;
 		}
-		
-		
 	}
 	return 0;
 }
@@ -141,6 +192,14 @@ void entry(void)
 				continue;
 			}
 			
+			elf_image.as = new_aspace();
+			if(!elf_image.as) {
+				/* oh dear... Couldn't allocate memory */
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				continue;
+			}
+			
 			/* receive the image */
 			send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
 			receive_ipc_from(sender, &code, elf_image.memory, MAX_EXE_SIZE, NULL, 0);
@@ -165,11 +224,13 @@ void entry(void)
 		/* Step 4: Create the process & detach the memory from ourself so we don't fill up our address space */
 		new_process = create_process(elf_image.what_virt_alloc_gave_us, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
 		if(new_process.pid != INVALID_PID) {
-			printf("created process\n");
+			printf("created process 0x%X:0x%X\n", (unsigned)new_process.pid, (unsigned)new_process.tid);
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
+			dump_aspace(elf_image.as);
 		} else {
 			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		}
+		free_aspace(elf_image.as);
 		virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
 	}
 }
