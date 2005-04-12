@@ -10,7 +10,6 @@ What we do is:
 
 TODO:
 Pass arguments (how?)
-Relocatables (needed?)
 PIEs:	objects compiled with gcc -fpic do not need extra work,
 	if they are linked with -pie or -pic then they become dynamic files (shared libs) which do need work.
 Shared libs (how? shared mem?)
@@ -24,6 +23,7 @@ Arguments, idea: Stick them on the end of the image, followed by argv, then argc
 #include "diag.h"
 #include "elfload.h"
 #include "elf.h"
+#include "uvfs.h" // for MAX_PATH
 
 #include "aspace.h"
 
@@ -45,7 +45,7 @@ typedef struct {
 
 /* A request to load an image, maybe a union in future? (IPC vs VFS) */
 typedef struct {
-	unsigned int size;
+	unsigned int size; /* IPC: size of image, VFS: length of filename */
 } load_request_t;
 
 static inline unsigned int flagify(unsigned int flags)
@@ -196,8 +196,69 @@ void entry(void)
 			
 			break;
 		case CODE_ELF_LOAD_VFS:
-			send_ipc(sender, CODE_ELF_NI, NULL, 0, NULL, 0); /* TODO: needs VFS */
-			continue;
+		{
+			/* the file name's length, then the name */
+			if(buffer->size == 0 || buffer->size > MAX_PATH) {
+				send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+				continue;
+			}
+			char *filename = (char *)malloc(buffer->size + 1);
+			if(!filename) {
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				continue;
+			}
+			
+			send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
+			receive_ipc_from(sender, &code, filename, buffer->size, NULL, 0);
+			filename[buffer->size] = '\0';
+			
+			/* Open it & get the size, TODO: stat() */
+			FILE *file = fopen(filename, "rb");
+			free(filename);
+			if(!file) {
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				continue;
+			}
+			fseek(file, 0, SEEK_END);
+			long fsize = ftell(file);
+			rewind(file);
+			if(fsize <= 0 || (unsigned long)fsize > MAX_EXE_SIZE) {
+				/* empty, unreadable or too big */
+				fclose(file);
+				send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+				continue;
+			}
+			
+			/* Step 2: Allocate memory, as for an image sent by IPC */
+			elf_image.size = (unsigned int)fsize;
+			elf_image.memory = elf_image.what_virt_alloc_gave_us = virt_alloc(MAX_EXE_SIZE);
+			if(!elf_image.memory) {
+				/* oh dear... Couldn't allocate memory */
+				fclose(file);
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				continue;
+			}
+			
+			elf_image.as = new_aspace();
+			if(!elf_image.as) {
+				/* oh dear... Couldn't allocate memory */
+				fclose(file);
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				continue;
+			}
+			
+			/* read in the whole file: it is then checked and loaded as an IPC image is */
+			size_t got = fread(elf_image.memory, 1, (size_t)fsize, file);
+			fclose(file);
+			if(got != (size_t)fsize) {
+				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				free_aspace(elf_image.as);
+				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				continue;
+			}
+			break;
+		}
 		default:
 			printf("ELF: Got bad ipc code %i from 0x%X:0x%X\n", (int)code, (unsigned)sender.pid, (unsigned)sender.tid);
 			send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
