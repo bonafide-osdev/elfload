@@ -23,7 +23,7 @@ Arguments, idea: Stick them on the end of the image, followed by argv, then argc
 #include "diag.h"
 #include "elfload.h"
 #include "elf.h"
-#include "uvfs.h" // for MAX_PATH
+#include "vfs/vfs.h" // for MAX_PATH
 
 #include "aspace.h"
 
