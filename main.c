@@ -40,7 +40,6 @@ typedef struct {
 	unsigned int bss_size;	/* assumes bss right after code&data, !NK! */
 	unsigned char *stack_top;
 	aspace_t *as;
-	unsigned char *what_virt_alloc_gave_us; /* Was for debugging, needed anymore? */
 } elf_exec_t;
 
 /* A request to load an image, maybe a union in future? (IPC vs VFS) */
@@ -174,7 +173,7 @@ void entry(void)
 				continue;
 			}
 			elf_image.size = buffer->size;
-			elf_image.memory = elf_image.what_virt_alloc_gave_us = virt_alloc(MAX_EXE_SIZE); /* Step 2: Allocate memory */
+			elf_image.memory = virt_alloc(MAX_EXE_SIZE); /* Step 2: Allocate memory */
 			
 			if(!elf_image.memory) {
 				/* oh dear... Couldn't allocate memory */
@@ -186,7 +185,7 @@ void entry(void)
 			if(!elf_image.as) {
 				/* oh dear... Couldn't allocate memory */
 				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
-				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				virt_free(elf_image.memory, MAX_EXE_SIZE);
 				continue;
 			}
 			
@@ -231,7 +230,7 @@ void entry(void)
 			
 			/* Step 2: Allocate memory, as for an image sent by IPC */
 			elf_image.size = (unsigned int)fsize;
-			elf_image.memory = elf_image.what_virt_alloc_gave_us = virt_alloc(MAX_EXE_SIZE);
+			elf_image.memory = virt_alloc(MAX_EXE_SIZE);
 			if(!elf_image.memory) {
 				/* oh dear... Couldn't allocate memory */
 				fclose(file);
@@ -244,7 +243,7 @@ void entry(void)
 				/* oh dear... Couldn't allocate memory */
 				fclose(file);
 				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
-				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				virt_free(elf_image.memory, MAX_EXE_SIZE);
 				continue;
 			}
 			
@@ -254,7 +253,7 @@ void entry(void)
 			if(got != (size_t)fsize) {
 				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 				free_aspace(elf_image.as);
-				virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+				virt_free(elf_image.memory, MAX_EXE_SIZE);
 				continue;
 			}
 			break;
@@ -268,12 +267,12 @@ void entry(void)
 		/* Step 3: Check it */
 		if(process_elf(&elf_image)) {
 			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
-			virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+			virt_free(elf_image.memory, MAX_EXE_SIZE);
 			continue;
 		}
 		
 		/* Step 4: Create the process & detach the memory from ourself so we don't fill up our address space */
-		new_process = create_process(elf_image.what_virt_alloc_gave_us, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
+		new_process = create_process(elf_image.memory, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
 		if(new_process.pid != INVALID_PID) {
 			printf("created process 0x%X:0x%X\n", (unsigned)new_process.pid, (unsigned)new_process.tid);
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
@@ -282,6 +281,6 @@ void entry(void)
 			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		}
 		free_aspace(elf_image.as);
-		virt_free(elf_image.what_virt_alloc_gave_us, MAX_EXE_SIZE);
+		virt_free(elf_image.memory, MAX_EXE_SIZE);
 	}
 }
