@@ -102,6 +102,9 @@ static int process_elf(elf_exec_t *elf_image)
 	elf_image->cd_size = 0;
 	elf_image->bss_size = 0;
 	
+	/* reset initialised size */
+	elf_image->cd_size = 0;
+	
 	for(i = 0; i < ehdr->e_phnum; i++) {
 		phdr = (Elf32_Phdr *)(elf_image->memory + ehdr->e_phoff + (ehdr->e_phentsize * i));
 		
@@ -274,7 +277,7 @@ void entry(void)
 		/* Step 4: Create the process & detach the memory from ourself so we don't fill up our address space */
 		new_process = create_process(elf_image.memory, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
 		if(new_process.pid != INVALID_PID) {
-			printf("created process 0x%X:0x%X\n", (unsigned)new_process.pid, (unsigned)new_process.tid);
+			printf("created process 0x%X:0x%X, size %x/%x\n", (unsigned)new_process.pid, (unsigned)new_process.tid, (unsigned)elf_image.cd_size, (unsigned)elf_image.bss_size);
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
 			dump_aspace(elf_image.as);
 		} else {
