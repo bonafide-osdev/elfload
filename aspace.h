@@ -1,34 +1,21 @@
 #ifndef elfload_aspace_h
 #define elfload_aspace_h
 
-/* Address spaces */
+/* Address spaces: the sections create_process makes a process from */
 
-typedef struct as_section_s {
-	unsigned char *start, *end;	/* start & end of this section */
-	unsigned int size;		/* Size (end-start)*/
-	
-	unsigned int flags;
-	
-	struct as_section_s *next;		/* Next in the list */
-} as_section_t;
+#include "section_t.h"
 
 typedef struct {
-	unsigned size;			/* total size of process */
+	unsigned size;			/* Total size of process */
 	
 	unsigned int num_sects;
-	as_section_t *sect;
+	section_t *sect;
 } aspace_t;
 
 aspace_t *new_aspace(void);
 void dump_aspace(aspace_t *as);
-int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned int flags);
+/* real_start is malloced (or null for zeroed memory): free_aspace frees it */
+int add_sect(aspace_t *as, unsigned char *start, unsigned char *real_start, unsigned int size);
 void free_aspace(aspace_t *as);
-
-
-#define AS_FLAG_X	1	/* executable */
-#define AS_FLAG_R	2	/* readable */
-#define AS_FLAG_W	4	/* writable */
-#define AS_FLAG_S	8	/* stack */
-#define AS_FLAG_BSS	16	/* BSS */
 
 #endif

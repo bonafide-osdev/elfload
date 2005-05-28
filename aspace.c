@@ -1,49 +1,36 @@
-#include "types.h"
 #include "malloc.h"
-#include "string.h"
-#include "diag.h"
+#include "stdio.h"
 
 #include "aspace.h"
 
-/* Blank mALLOC - allocates size memory & zeros it */
-static inline void *balloc(size_t size)
-{
-	void *ret_val = malloc(size);
-	
-	if(ret_val != NULL)
-		memset(ret_val, 0, size);
-	
-	return ret_val;
-}
-
 aspace_t *new_aspace(void)
 {
-	return (aspace_t *)balloc(sizeof(aspace_t));
+	return (aspace_t *)calloc(sizeof(aspace_t), 1);
 }
 
 void dump_aspace(aspace_t *as)
 {
 	unsigned int i;
-	as_section_t *walker = as->num_sects ? as->sect : 0;
+	section_t *walker = as->num_sects ? as->sect : 0;
 	
 	printf("\nAddress space dump:\n");
-	printf("section start      end        size       flags\n");
-	/*	000     0x00000000 0x00000000 0x00000000 0x00000000*/
+	printf("section start      real start size       next\n");
+	/*	000     0x00000000 0x00000000 0x00000000 0x00000000 */
 	for(i = 0; i < as->num_sects; i++) {
-		if(!walker) {	/* fewer sections than num_sects says */
-			printf("Uhoh\n");
-			return;
-		}
-		printf("%03u\t0x%08X 0x%08X 0x%08X 0x%08X\n", i, (unsigned)walker->start, (unsigned)walker->end, walker->size, walker->flags);
+		printf("%03u\t0x%08X 0x%08X 0x%08X 0x%08X\n", i, (unsigned)walker->virt_start,
+			(unsigned)walker->real_start, walker->size, (unsigned)walker->next);
 		walker = walker->next;
 	}
 	printf("\n");
 }
 
-int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned int flags)
+int add_sect(aspace_t *as, unsigned char *start, unsigned char *real_start, unsigned int size)
 {
-	as_section_t *new_sect = (as_section_t *)balloc(sizeof(as_section_t));
-	as_section_t *walker;
+	if(!as) {
+		return -1;
+	}
+	section_t *new_sect = (section_t *)calloc(sizeof(section_t), 1);
+	section_t *walker;
 	
 	if(new_sect == NULL) {
 		return -1;
@@ -53,39 +40,32 @@ int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned in
 		as->sect = new_sect;
 	} else {
 		walker = as->sect;
-		while(1) { /** !!UNTESTED!! **/
-			if(walker->next == NULL)
-				break;
-			if((walker->end <= start && walker->next->start >= end))
-				break;
+		while(walker->next != NULL)
 			walker = walker->next;
-		}
-		new_sect->next = walker->next;	/* (keep the sections after it) */
 		walker->next = new_sect;
 	}
 	
-	new_sect->start = start;
-	new_sect->end = end;
-	new_sect->size = end - start;
-	new_sect->flags = flags;
+	new_sect->virt_start = start;
+	new_sect->real_start = real_start;
+	new_sect->size = size;
 	as->num_sects++;
+	as->size += size;
 	return 0;
 }
 
 void free_aspace(aspace_t *as)
 {
-	as_section_t *walker1, *walker2;
-	if(as->sect == NULL) {
-		free(as);
+	section_t *walker, *next;
+
+	if(as == NULL)
 		return;
-	}
 	
-	/* walk down the list, freeing as we go */
-	walker2 = as->sect;
-	do {
-		walker1 = walker2;
-		walker2 = walker1->next;
-		free(walker1);
-	} while(walker2 != NULL);
+	/* walk down the list, freeing as we go (svn's read each one's next
+	   after freeing it) */
+	for(walker = as->sect; walker != NULL; walker = next) {
+		next = walker->next;
+		free(walker->real_start);
+		free(walker);
+	}
 	free(as);
 }
