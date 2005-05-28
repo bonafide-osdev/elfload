@@ -3,20 +3,20 @@
 
 /* Address spaces */
 
-typedef struct section_s {
+typedef struct as_section_s {
 	unsigned char *start, *end;	/* start & end of this section */
 	unsigned int size;		/* Size (end-start)*/
 	
 	unsigned int flags;
 	
-	struct section_s *next;		/* Next in the list */
-} section_t;
+	struct as_section_s *next;		/* Next in the list */
+} as_section_t;
 
 typedef struct {
 	unsigned size;			/* total size of process */
 	
 	unsigned int num_sects;
-	section_t *sect;
+	as_section_t *sect;
 } aspace_t;
 
 aspace_t *new_aspace(void);

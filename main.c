@@ -275,7 +275,22 @@ void entry(void)
 		}
 		
 		/* Step 4: Create the process & detach the memory from ourself so we don't fill up our address space */
-		new_process = create_process(elf_image.memory, elf_image.cd_size, elf_image.bss_size, (pointer)(elf_image.entry), 0/*put stack here*/);
+		{
+			/* The image, copied to 0x400000, then the bss's pages
+			   after its pages (as create_process took them before svn
+			   r670; r675 rewrote this) */
+			section_t sections[2];
+			pointer cd_pages = (elf_image.cd_size + 4095) & ~(pointer)4095;
+			sections[0].virt_start = (unsigned char *)0x400000;
+			sections[0].real_start = elf_image.memory;
+			sections[0].size = elf_image.cd_size;
+			sections[0].next = &sections[1];
+			sections[1].virt_start = (unsigned char *)(0x400000 + cd_pages);
+			sections[1].real_start = NULL;
+			sections[1].size = (elf_image.bss_size + 4095) & ~4095u;
+			sections[1].next = NULL;
+			new_process = create_process(sections, (pointer)(elf_image.entry));
+		}
 		if(new_process.pid != INVALID_PID) {
 			printf("created process 0x%X:0x%X, size %x/%x\n", (unsigned)new_process.pid, (unsigned)new_process.tid, (unsigned)elf_image.cd_size, (unsigned)elf_image.bss_size);
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);

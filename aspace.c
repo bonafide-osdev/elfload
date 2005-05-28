@@ -24,7 +24,7 @@ aspace_t *new_aspace(void)
 void dump_aspace(aspace_t *as)
 {
 	unsigned int i;
-	section_t *walker = as->num_sects ? as->sect : 0;
+	as_section_t *walker = as->num_sects ? as->sect : 0;
 	
 	printf("\nAddress space dump:\n");
 	printf("section start      end        size       flags\n");
@@ -42,8 +42,8 @@ void dump_aspace(aspace_t *as)
 
 int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned int flags)
 {
-	section_t *new_sect = (section_t *)balloc(sizeof(section_t));
-	section_t *walker;
+	as_section_t *new_sect = (as_section_t *)balloc(sizeof(as_section_t));
+	as_section_t *walker;
 	
 	if(new_sect == NULL) {
 		return -1;
@@ -74,7 +74,7 @@ int add_sect(aspace_t *as, unsigned char *start, unsigned char *end, unsigned in
 
 void free_aspace(aspace_t *as)
 {
-	section_t *walker1, *walker2;
+	as_section_t *walker1, *walker2;
 	if(as->sect == NULL) {
 		free(as);
 		return;
