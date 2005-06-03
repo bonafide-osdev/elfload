@@ -198,7 +198,7 @@ void entry(void)
 		free(image);
 		
 		/* Step 4: Create the process & free the address space */
-		new_process = create_process(as->sect, (pointer)entry_point);
+		new_process = create_process(as->sect, (pointer)entry_point, 0);
 		if(new_process.pid != INVALID_PID) {
 			printf("created process 0x%X:0x%X, size %x\n", (unsigned)new_process.pid, (unsigned)new_process.tid, as->size);
 			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
