@@ -127,7 +127,7 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 	}
 	
 	/* Read in! */
-	unsigned char *image = (unsigned char *)malloc((size_t)fsize);
+	unsigned char *image = (unsigned char *)virt_alloc((size_t)fsize);
 	if(!image) {
 		fclose(file);
 		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
@@ -136,7 +136,7 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 	size_t got = fread(image, 1, (size_t)fsize, file);
 	fclose(file);
 	if(got != (size_t)fsize) {
-		free(image);
+		virt_free(image, (size_t)fsize);
 		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		return NULL;
 	}
@@ -168,7 +168,7 @@ void entry(void)
 			}
 			file_size = buffer;
 			
-			if(!(image = (unsigned char *)malloc(file_size))) {
+			if(!(image = (unsigned char *)virt_alloc(file_size))) {
 				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 				continue;
 			}
@@ -192,10 +192,10 @@ void entry(void)
 		if(!as || process_elf(image, file_size, &entry_point, as)) {
 			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 			free_aspace(as);
-			free(image);
+			virt_free(image, file_size);
 			continue;
 		}
-		free(image);
+		virt_free(image, file_size);
 		
 		/* Step 4: Create the process & free the address space */
 		new_process = create_process(as->sect, (pointer)entry_point, 0);
