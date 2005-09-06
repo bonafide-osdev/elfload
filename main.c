@@ -91,21 +91,20 @@ static int process_elf(const unsigned char *image, unsigned int size, void **ent
 
 /* Reads the file name's length bytes from sender, then the whole file:
    null (with the answer sent) if that fails */
-static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsigned int *file_size)
+static unsigned char *load_from_vfs(pid_t sender, unsigned int length, unsigned int *file_size)
 {
-	u32 code;
-
 	if(length == 0 || length > MAX_PATH) {
-		send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
 		return NULL;
 	}
 	char *fname = (char *)malloc(length + 1);
 	if(!fname) {
-		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		return NULL;
 	}
-	send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
-	receive_ipc_from(sender, &code, fname, length, NULL, 0);
+	struct ipc_mesg ack = { .to = sender, .message = CODE_ELF_ACK };
+	struct ipc_mesg name = { .copy_data = fname, .copy_length = length };
+	send_ipc(&ack, &name);
 	fname[length] = '\0';
 	
 	/* Open up & grab the size (stdio reads it in pieces, as large as the
@@ -113,7 +112,7 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 	FILE *file = fopen(fname, "rb");
 	free(fname);
 	if(!file) {
-		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		return NULL;
 	}
 	fseek(file, 0, SEEK_END);
@@ -122,7 +121,7 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 	if(fsize <= 0 || (unsigned long)fsize > MAX_EXE_SIZE) {
 		/* empty, unreadable or too big */
 		fclose(file);
-		send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
 		return NULL;
 	}
 	
@@ -130,14 +129,14 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 	unsigned char *image = (unsigned char *)virt_alloc((size_t)fsize);
 	if(!image) {
 		fclose(file);
-		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		return NULL;
 	}
 	size_t got = fread(image, 1, (size_t)fsize, file);
 	fclose(file);
 	if(got != (size_t)fsize) {
 		virt_free(image, (size_t)fsize);
-		send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+		post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		return NULL;
 	}
 	*file_size = (unsigned int)fsize;
@@ -146,9 +145,8 @@ static unsigned char *load_from_vfs(thread_num sender, unsigned int length, unsi
 
 void entry(void)
 {
-	u32 code;
 	unsigned int buffer;	/* IPC: the image's size, VFS: the file name's length */
-	thread_num sender, new_process;
+	pid_t new_process;
 	
 	aspace_t *as;
 	void *entry_point;
@@ -159,38 +157,41 @@ void entry(void)
 	
 	while(1) {
 		/* Step 1: load the ELF image through IPC or disk */
-		receive_ipc(&sender, &code, &buffer, sizeof(unsigned int), NULL, 0);
-		switch(code) {
+		struct ipc_mesg ipc_in = { .to = INVALID_PID, .copy_data = &buffer, .copy_length = sizeof(unsigned int) };
+		receive_ipc(&ipc_in);
+		pid_t sender = ipc_in.to;
+		switch(ipc_in.message) {
 		case CODE_ELF_LOAD_IPC:
 			if(buffer > MAX_EXE_SIZE || buffer == 0) {
-				send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+				post_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
 				continue;
 			}
 			file_size = buffer;
 			
 			if(!(image = (unsigned char *)virt_alloc(file_size))) {
-				send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+				post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 				continue;
 			}
 			
 			/* receive the image (no more than it said) */
-			send_ipc(sender, CODE_ELF_ACK, NULL, 0, NULL, 0);
-			receive_ipc_from(sender, &code, image, file_size, NULL, 0);
+			struct ipc_mesg ack = { .to = sender, .message = CODE_ELF_ACK };
+			struct ipc_mesg file = { .copy_data = image, .copy_length = file_size };
+			send_ipc(&ack, &file);
 			break;
 		case CODE_ELF_LOAD_VFS:
 			if(!(image = load_from_vfs(sender, buffer, &file_size)))
 				continue;
 			break;
 		default:
-			printf("ELF: Got bad ipc code %i from 0x%X:0x%X\n", (int)code, (unsigned)sender.pid, (unsigned)sender.tid);
-			send_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
+			printf("ELF: Got bad ipc code %i from 0x%X\n", (int)ipc_in.message, (unsigned)sender);
+			post_ipc(sender, CODE_ELF_BAD, NULL, 0, NULL, 0);
 			continue;
 		}
 		
 		/* Step 3: Load it */
 		as = new_aspace();
 		if(!as || process_elf(image, file_size, &entry_point, as)) {
-			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+			post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 			free_aspace(as);
 			virt_free(image, file_size);
 			continue;
@@ -199,11 +200,11 @@ void entry(void)
 		
 		/* Step 4: Create the process & free the address space */
 		new_process = create_process(as->sect, (pointer)entry_point, 0);
-		if(new_process.pid != INVALID_PID) {
-			printf("created process 0x%X:0x%X, size %x\n", (unsigned)new_process.pid, (unsigned)new_process.tid, as->size);
-			send_ipc(sender, CODE_ELF_OK, &new_process, sizeof(thread_num), NULL, 0);
+		if(new_process != INVALID_PID) {
+			printf("created process 0x%X, size %x\n", (unsigned)new_process, as->size);
+			post_ipc(sender, CODE_ELF_OK, &new_process, sizeof(pid_t), NULL, 0);
 		} else {
-			send_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
+			post_ipc(sender, CODE_ELF_FAIL, NULL, 0, NULL, 0);
 		}
 		free_aspace(as);
 	}
